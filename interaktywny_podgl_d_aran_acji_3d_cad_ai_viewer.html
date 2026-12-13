@@ -433,13 +433,43 @@
         },
         {
           id: "sofa_narozna",
-          label: "Sofa 220x95",
+          label: "Sofa narożna 220x165",
           category: "sofa",
-          min_corner: [2.95, 0.0, 1.35],
-          size: [0.95, 0.82, 2.20],
           front_face: "+X",
           color: "#64748b",
-          material_hint: "wygodna sofa w tkaninie o splocie płóciennym, kolor szałwiowo-szary"
+          material_hint: "wygodna sofa narożna w kształcie litery L, tkanina szałwiowo-szara, siedzisko 42cm, oparcie 82cm",
+          parts: [
+            {
+              name: "siedzisko_glowne",
+              min_corner: [2.95, 0.0, 1.35],
+              size: [0.95, 0.42, 2.20]
+            },
+            {
+              name: "szezlong",
+              min_corner: [3.90, 0.0, 1.35],
+              size: [0.70, 0.42, 0.90]
+            },
+            {
+              name: "oparcie_tylne",
+              min_corner: [2.95, 0.42, 1.35],
+              size: [0.22, 0.40, 2.20]
+            },
+            {
+              name: "oparcie_boczne",
+              min_corner: [3.17, 0.42, 1.35],
+              size: [1.43, 0.40, 0.22]
+            }
+          ]
+        },
+        {
+          id: "stolik_kawowy",
+          label: "Stolik kawowy 85x55",
+          category: "table",
+          min_corner: [4.05, 0.0, 2.50],
+          size: [0.55, 0.40, 0.85],
+          front_face: "-X",
+          color: "#d4a373",
+          material_hint: "niski stolik kawowy z litego dębu we wnęce narożnika"
         },
         {
           id: "szafka_rtv",
@@ -553,6 +583,45 @@
       return ent && STRUCTURAL_CATEGORIES.has((ent.category || '').toLowerCase());
     }
 
+    // Normalizes both single-box entities (min_corner + size) and multi-part entities (parts[])
+    function getEntityBoxes(ent) {
+      if (!ent) return [];
+      if (Array.isArray(ent.parts) && ent.parts.length > 0) {
+        return ent.parts.filter(
+          (p) => p && Array.isArray(p.min_corner) && p.min_corner.length === 3 && Array.isArray(p.size) && p.size.length === 3
+        );
+      }
+      if (Array.isArray(ent.min_corner) && ent.min_corner.length === 3 && Array.isArray(ent.size) && ent.size.length === 3) {
+        return [{ name: ent.id, min_corner: ent.min_corner, size: ent.size }];
+      }
+      return [];
+    }
+
+    // Computes overall Axis-Aligned Bounding Box (AABB) encompassing all parts of an entity
+    function getEntityOverallBounds(ent) {
+      const boxes = getEntityBoxes(ent);
+      if (boxes.length === 0) return null;
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+      boxes.forEach((b) => {
+        const [x, y, z] = b.min_corner;
+        const [dx, dy, dz] = b.size;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        minZ = Math.min(minZ, z);
+        maxX = Math.max(maxX, x + dx);
+        maxY = Math.max(maxY, y + dy);
+        maxZ = Math.max(maxZ, z + dz);
+      });
+
+      return {
+        min: [minX, minY, minZ],
+        size: [maxX - minX, maxY - minY, maxZ - minZ],
+        center: [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2]
+      };
+    }
+
     function validateScene(data) {
       const issues = [];
       const badEntityIds = new Set();
@@ -566,42 +635,59 @@
       const openings = Array.isArray(data.shell.openings) ? data.shell.openings : [];
       const EPS = 0.005; // 5mm tolerance so furniture flush with walls/floor/rugs doesn't collide
 
-      // 1. Out of bounds check
+      // 1. Out of bounds check across all boxes/parts of each entity
       entities.forEach((ent) => {
-        if (!Array.isArray(ent.min_corner) || !Array.isArray(ent.size)) {
-          issues.push(`Encja "${ent.id || '?'}" ma niepoprawne pole min_corner lub size.`);
+        const boxes = getEntityBoxes(ent);
+        if (boxes.length === 0) {
+          issues.push(`Encja "${ent.id || '?'}" ma niepoprawne pole min_corner/size lub parts.`);
           if (ent.id) badEntityIds.add(ent.id);
           return;
         }
-        const [x, y, z] = ent.min_corner;
-        const [dx, dy, dz] = ent.size;
+        boxes.forEach((box) => {
+          const [x, y, z] = box.min_corner;
+          const [dx, dy, dz] = box.size;
 
-        if (x < -EPS || y < -EPS || z < -EPS || x + dx > W + EPS || y + dy > H + EPS || z + dz > D + EPS) {
-          issues.push(`Poza obrysem pokoju: "${ent.id}" (zakres X:[${x.toFixed(2)}..${(x+dx).toFixed(2)}], Z:[${z.toFixed(2)}..${(z+dz).toFixed(2)}]).`);
-          if (!isStructuralEntity(ent)) badEntityIds.add(ent.id);
-        }
+          if (x < -EPS || y < -EPS || z < -EPS || x + dx > W + EPS || y + dy > H + EPS || z + dz > D + EPS) {
+            issues.push(`Poza obrysem pokoju: "${ent.id}" (zakres X:[${x.toFixed(2)}..${(x+dx).toFixed(2)}], Z:[${z.toFixed(2)}..${(z+dz).toFixed(2)}]).`);
+            if (!isStructuralEntity(ent)) badEntityIds.add(ent.id);
+          }
+        });
       });
 
-      // 2. 3D AABB Overlap Check (Furniture <-> Furniture and Furniture <-> Structural wall/lintel/void)
+      // 2. 3D AABB Overlap Check (Part-by-part across distinct entities; parts within same entity do not self-collide)
       for (let i = 0; i < entities.length; i++) {
         for (let j = i + 1; j < entities.length; j++) {
           const a = entities[i];
           const b = entities[j];
-          if (!a.min_corner || !a.size || !b.min_corner || !b.size) continue;
 
           // Allow adjacent structural segments (e.g., wall meeting lintel or void) without flagging errors
           if (isStructuralEntity(a) && isStructuralEntity(b)) continue;
 
-          const [ax, ay, az] = a.min_corner;
-          const [adx, ady, adz] = a.size;
-          const [bx, by, bz] = b.min_corner;
-          const [bdx, bdy, bdz] = b.size;
+          const boxesA = getEntityBoxes(a);
+          const boxesB = getEntityBoxes(b);
+          if (boxesA.length === 0 || boxesB.length === 0) continue;
 
-          const overlapX = (ax < bx + bdx - EPS) && (ax + adx > bx + EPS);
-          const overlapY = (ay < by + bdy - EPS) && (ay + ady > by + EPS);
-          const overlapZ = (az < bz + bdz - EPS) && (az + adz > bz + EPS);
+          let collided = false;
+          for (const ba of boxesA) {
+            for (const bb of boxesB) {
+              const [ax, ay, az] = ba.min_corner;
+              const [adx, ady, adz] = ba.size;
+              const [bx, by, bz] = bb.min_corner;
+              const [bdx, bdy, bdz] = bb.size;
 
-          if (overlapX && overlapY && overlapZ) {
+              const overlapX = (ax < bx + bdx - EPS) && (ax + adx > bx + EPS);
+              const overlapY = (ay < by + bdy - EPS) && (ay + ady > by + EPS);
+              const overlapZ = (az < bz + bdz - EPS) && (az + adz > bz + EPS);
+
+              if (overlapX && overlapY && overlapZ) {
+                collided = true;
+                break;
+              }
+            }
+            if (collided) break;
+          }
+
+          if (collided) {
             issues.push(`Kolizja brył: "${a.id}" nachodzi na "${b.id}".`);
             // Highlight non-structural furniture in red, keeping structural wall/lintel/void intact
             if (!isStructuralEntity(a)) badEntityIds.add(a.id);
@@ -632,19 +718,24 @@
 
         if (zone) {
           entities.forEach((ent) => {
-            if (!ent.min_corner || !ent.size) return;
-            const [ex, ey, ez] = ent.min_corner;
-            const [edx, edy, edz] = ent.size;
-            // Ignore flat floor rugs (<= 3cm height)
-            if ((ent.category || '').toLowerCase() === 'rug' || ey + edy <= 0.03) return;
-            // Ignore objects mounted higher than door height (like lintels)
-            if (ey >= (op.height || 2.05)) return;
+            const boxes = getEntityBoxes(ent);
+            if (boxes.length === 0) return;
 
-            const hitX = (ex < zone.maxX - EPS) && (ex + edx > zone.minX + EPS);
-            const hitZ = (ez < zone.maxZ - EPS) && (ez + edz > zone.minZ + EPS);
-            if (hitX && hitZ) {
-              issues.push(`Kolizja ze skrzydłem drzwi (${op.id}): "${ent.id}" blokuje otwieranie.`);
-              if (!isStructuralEntity(ent)) badEntityIds.add(ent.id);
+            for (const box of boxes) {
+              const [ex, ey, ez] = box.min_corner;
+              const [edx, edy, edz] = box.size;
+              // Ignore flat floor rugs (<= 3cm height)
+              if ((ent.category || '').toLowerCase() === 'rug' || ey + edy <= 0.03) continue;
+              // Ignore objects mounted higher than door height (like lintels)
+              if (ey >= (op.height || 2.05)) continue;
+
+              const hitX = (ex < zone.maxX - EPS) && (ex + edx > zone.minX + EPS);
+              const hitZ = (ez < zone.maxZ - EPS) && (ez + edz > zone.minZ + EPS);
+              if (hitX && hitZ) {
+                issues.push(`Kolizja ze skrzydłem drzwi (${op.id}): "${ent.id}" blokuje otwieranie.`);
+                if (!isStructuralEntity(ent)) badEntityIds.add(ent.id);
+                break;
+              }
             }
           });
         }
@@ -1072,47 +1163,57 @@
       });
 
       entities.forEach((ent) => {
-        if (!Array.isArray(ent.min_corner) || !Array.isArray(ent.size)) return;
-        const [x, y, z] = ent.min_corner;
-        const [dx, dy, dz] = ent.size;
+        const boxes = getEntityBoxes(ent);
+        const bounds = getEntityOverallBounds(ent);
+        if (boxes.length === 0 || !bounds) return;
+
         const cat = (ent.category || '').toLowerCase();
-        const geo = new THREE.BoxGeometry(dx, dy, dz);
 
         // A) Structural: "wall" and "lintel" (rendered with exact same material as outer shell walls, no labels/arrows)
         if (cat === 'wall' || cat === 'lintel') {
-          const mesh = new THREE.Mesh(geo, wallMat);
-          mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          entitiesGroup.add(mesh);
+          boxes.forEach((box) => {
+            const [x, y, z] = box.min_corner;
+            const [dx, dy, dz] = box.size;
+            const geo = new THREE.BoxGeometry(dx, dy, dz);
+            const mesh = new THREE.Mesh(geo, wallMat);
+            mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            entitiesGroup.add(mesh);
 
-          const edges = new THREE.EdgesGeometry(geo);
-          const edgeLines = new THREE.LineSegments(
-            edges,
-            new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.5 })
-          );
-          mesh.add(edgeLines);
+            const edges = new THREE.EdgesGeometry(geo);
+            const edgeLines = new THREE.LineSegments(
+              edges,
+              new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.5 })
+            );
+            mesh.add(edgeLines);
+          });
           return;
         }
 
         // B) Structural: "void" (dark matte solid architectural cutout outside apartment envelope, no labels/arrows)
         if (cat === 'void') {
-          const mesh = new THREE.Mesh(geo, voidMat);
-          mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          entitiesGroup.add(mesh);
+          boxes.forEach((box) => {
+            const [x, y, z] = box.min_corner;
+            const [dx, dy, dz] = box.size;
+            const geo = new THREE.BoxGeometry(dx, dy, dz);
+            const mesh = new THREE.Mesh(geo, voidMat);
+            mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            entitiesGroup.add(mesh);
 
-          const edges = new THREE.EdgesGeometry(geo);
-          const edgeLines = new THREE.LineSegments(
-            edges,
-            new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.65 })
-          );
-          mesh.add(edgeLines);
+            const edges = new THREE.EdgesGeometry(geo);
+            const edgeLines = new THREE.LineSegments(
+              edges,
+              new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.65 })
+            );
+            mesh.add(edgeLines);
+          });
           return;
         }
 
-        // C) Regular Furniture Entities
+        // C) Regular & Composite (Multi-part) Furniture Entities
         const isError = validation.badEntityIds.has(ent.id);
         const baseColor = new THREE.Color(ent.color || '#94a3b8');
 
@@ -1124,37 +1225,48 @@
           metalness: 0.08
         });
 
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        entitiesGroup.add(mesh);
-
-        // Crisp Edge Outline
-        const edges = new THREE.EdgesGeometry(geo);
         const edgeMat = new THREE.LineBasicMaterial({
           color: isError ? 0xfca5a5 : 0x0f172a,
           transparent: true,
           opacity: isError ? 0.95 : 0.45
         });
-        const edgeLines = new THREE.LineSegments(edges, edgeMat);
-        mesh.add(edgeLines);
 
-        // Front-Face Orientation Indicator (placed in debugHelpersGroup so Clean AI View hides it)
-        if (ent.front_face && dy > 0.04) {
-          const frontIndicator = createFrontIndicator(ent.size, ent.front_face, isError);
-          frontIndicator.position.copy(mesh.position);
+        const entityObjGroup = new THREE.Group();
+        boxes.forEach((box) => {
+          const [x, y, z] = box.min_corner;
+          const [dx, dy, dz] = box.size;
+          const geo = new THREE.BoxGeometry(dx, dy, dz);
+
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          entityObjGroup.add(mesh);
+
+          const edges = new THREE.EdgesGeometry(geo);
+          const edgeLines = new THREE.LineSegments(edges, edgeMat);
+          mesh.add(edgeLines);
+        });
+        entitiesGroup.add(entityObjGroup);
+
+        // Front-Face Orientation Indicator based on overall entity bounding box
+        const [totalDx, totalDy, totalDz] = bounds.size;
+        const [cx, cy, cz] = bounds.center;
+        if (ent.front_face && totalDy > 0.04) {
+          const frontIndicator = createFrontIndicator(bounds.size, ent.front_face, isError);
+          frontIndicator.position.set(cx, cy, cz);
           debugHelpersGroup.add(frontIndicator);
         }
 
-        // Floating CSS2D Label
+        // Single Floating CSS2D Label centered above the whole composite entity
         const labelDiv = document.createElement('div');
         labelDiv.className = `entity-label ${isError ? 'error-label' : ''}`;
         const titleText = ent.label || ent.id;
-        labelDiv.innerHTML = `<div class="font-semibold">${titleText}</div><div class="text-[10px] opacity-80">${dx.toFixed(2)}×${dz.toFixed(2)}m (h:${dy.toFixed(2)}m)</div>`;
+        const partsTag = boxes.length > 1 ? ` • ${boxes.length} cz.` : '';
+        labelDiv.innerHTML = `<div class="font-semibold">${titleText}</div><div class="text-[10px] opacity-80">${totalDx.toFixed(2)}×${totalDz.toFixed(2)}m (h:${totalDy.toFixed(2)}m)${partsTag}</div>`;
 
         const labelObj = new CSS2DObject(labelDiv);
-        labelObj.position.set(x + dx / 2, y + dy + 0.08, z + dz / 2);
+        labelObj.position.set(cx, bounds.min[1] + totalDy + 0.08, cz);
         labelObj.visible = showLabels && !isCleanView;
         entitiesGroup.add(labelObj);
       });
@@ -1487,10 +1599,10 @@ ZASADY GEOMETRYCZNE I KONSTRUKCYJNE (KRYTYCZNE - NIE ŁAMAĆ):
    - Sekcja "shell" (wymiary bryły, okna, drzwi),
    - Sekcja "zones" (strefy funkcjonalne na podłodze),
    - Sekcja "cameras",
-   - Wszystkie encje w "entities", których pole "category" to "wall", "lintel" lub "void" (ściany działowe, filary, nadproża, wycięcia poza obrysem mieszkania).
-   Nie wolno ich usuwać, przesuwać ani zmieniać ich wymiarów!
-3. RUCHOME MEBLE: Każda encja meblowa to prostopadłościan definiowany przez "min_corner": [x, y, z] (lewy-tylny-dolny narożnik) oraz "size": [dx, dy, dz].
-4. Używaj wyłącznie ortogonalnych orientacji mebli (0, 90, 180, 270 stopni) – przy obrocie o 90/270 stopni zamień miejscami wartości dx i dz w "size" oraz zaktualizuj "front_face" ("+Z", "-Z", "+X", "-X").
+3. RUCHOME MEBLE: Każda encja meblowa to:
+   - prosty prostopadłościan definiowany przez "min_corner": [x, y, z] (lewy-tylny-dolny narożnik) oraz "size": [dx, dy, dz], LUB
+   - mebel złożony / narożny (np. sofa w kształcie litery L, kuchnia w L, biurko narożne) zdefiniowany jako JEDNO "entity" zawierające tablicę "parts": [ { "name": "...", "min_corner": [x, y, z], "size": [dx, dy, dz] }, ... ] w globalnych współrzędnych pokoju (np. osobno siedzisko 42cm, szezlong 42cm i oparcie 82cm).
+4. Używaj wyłącznie ortogonalnych orientacji mebli (0, 90, 180, 270 stopni) – przy obrocie o 90/270 stopni zamień miejscami wartości dx i dz w "size" (oraz dla każdego elementu w "parts") i zaktualizuj "front_face" ("+Z", "-Z", "+X", "-X").
 5. Sprawdź matematycznie przed odpowiedzią:
    - min_corner + size <= wymiary shell (nic nie wystaje poza ściany),
    - brak nachodzenia na siebie mebli oraz brak kolizji mebli ze ścianami ("wall"), belkami ("lintel") i wycięciami ("void"),
