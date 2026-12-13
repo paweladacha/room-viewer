@@ -56,6 +56,20 @@
       border-color: #f87171;
       color: #fecaca;
     }
+    .zone-label {
+      font-family: 'Inter', sans-serif;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(226, 232, 240, 0.82);
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px dashed rgba(148, 163, 184, 0.35);
+      padding: 2px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+      transform: translate(-50%, -50%);
+    }
     .mono {
       font-family: 'JetBrains Mono', monospace;
     }
@@ -231,8 +245,9 @@
 
           <div id="fpp-height-control" class="hidden flex items-center gap-2.5 border-l border-slate-700 pl-4">
             <label for="slider-eye" class="text-[11px] font-medium text-slate-300">Wysokość oczu:</label>
-            <input id="slider-eye" type="range" min="0.80" max="2.10" step="0.05" value="1.60" class="w-24 accent-indigo-500 cursor-pointer">
+            <input id="slider-eye" type="range" min="1.10" max="2.00" step="0.05" value="1.60" class="w-24 accent-indigo-500 cursor-pointer">
             <span id="val-eye" class="text-xs mono text-indigo-400 w-11">1.60m</span>
+            <span id="fpp-coords-readout" class="text-[11px] mono text-slate-400 bg-slate-950/80 border border-slate-700/80 px-2 py-0.5 rounded-md" title="Aktualne współrzędne kamery [X, Y, Z]">[0.00, 1.60, 0.00]</span>
           </div>
 
           <div class="flex items-center gap-2 border-l border-slate-700 pl-4">
@@ -256,122 +271,195 @@
     import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
     // =========================================================================
-    // 1. DEFAULT EXAMPLE ROOM SCHEMA (X: left->right, Y: up, Z: back->front)
+    // 1. DEFAULT EXAMPLE: MERGED L-SHAPED SPACE (KITCHEN + CORRIDOR + LIVING)
     // =========================================================================
+    const STRUCTURAL_CATEGORIES = new Set(['wall', 'lintel', 'void']);
+
     const DEFAULT_SCENE_DATA = {
       meta: {
         units: "meters",
         coordinate_system: "X: 0..width (lewo->prawo), Y: 0..height (podloga->sufit), Z: 0..depth (tyl->przod)"
       },
       shell: {
-        width: 4.20,
-        depth: 3.50,
+        width: 7.40,
+        depth: 5.00,
         height: 2.65,
         openings: [
           {
-            id: "okno_glowne",
+            id: "okno_salon_duze",
             type: "window",
             wall: "north_z0",
-            start: 1.25,
-            width: 1.70,
+            start: 3.40,
+            width: 2.20,
             sill_y: 0.85,
             height: 1.45
           },
           {
-            id: "drzwi_wejsciowe",
+            id: "okno_kuchnia",
+            type: "window",
+            wall: "east_x_max",
+            start: 0.80,
+            width: 1.20,
+            sill_y: 0.90,
+            height: 1.40
+          },
+          {
+            id: "drzwi_wejsciowe_korytarz",
             type: "door",
-            wall: "south_z_max",
-            start: 0.35,
+            wall: "west_x0",
+            start: 3.60,
             width: 0.90,
             sill_y: 0.0,
             height: 2.05,
-            swing: "inward_left"
+            swing: "inward_right"
           }
         ]
       },
-      cameras: [
+      zones: [
         {
-          id: "cam_1",
-          label: "Zdjęcie 1 (z rogu przy drzwiach)",
-          pos: [0.35, 1.55, 3.25],
-          look_at: [2.30, 1.05, 0.40],
-          fov: 65
+          id: "zone_korytarz",
+          label: "Korytarz",
+          min_xz: [0.05, 2.55],
+          size_xz: [2.75, 2.40],
+          color: "#f59e0b"
         },
         {
-          id: "cam_2",
-          label: "Zdjęcie 2 (spod okna)",
-          pos: [3.85, 1.55, 0.35],
-          look_at: [1.40, 0.95, 2.50],
+          id: "zone_salon",
+          label: "Salon",
+          min_xz: [2.85, 0.05],
+          size_xz: [2.75, 4.90],
+          color: "#38bdf8"
+        },
+        {
+          id: "zone_kuchnia",
+          label: "Kuchnia",
+          min_xz: [5.65, 0.05],
+          size_xz: [1.70, 3.35],
+          color: "#10b981"
+        }
+      ],
+      cameras: [
+        {
+          id: "cam_korytarz_salon",
+          name: "Z korytarza na salon i kuchnię",
+          pos: [0.65, 1.60, 4.35],
+          look_at: [4.60, 1.05, 1.50],
+          fov: 68
+        },
+        {
+          id: "cam_salon_okno",
+          name: "Spod okna salonu",
+          pos: [4.30, 1.60, 0.45],
+          look_at: [3.20, 0.95, 4.20],
+          fov: 68
+        },
+        {
+          id: "cam_kuchnia",
+          name: "Widok z kuchni",
+          pos: [6.85, 1.60, 0.55],
+          look_at: [3.20, 1.00, 3.10],
           fov: 65
         },
         {
           id: "cam_top",
-          label: "Rzut z góry (Plan)",
-          pos: [2.10, 5.40, 1.85],
-          look_at: [2.10, 0.0, 1.75],
+          name: "Rzut z góry (2D/3D)",
+          pos: [3.70, 8.20, 2.55],
+          look_at: [3.70, 0.0, 2.50],
           fov: 50
         }
       ],
       entities: [
         {
-          id: "szafa_ubraniowa",
-          label: "Szafa 200x60",
-          category: "wardrobe",
-          min_corner: [0.05, 0.0, 0.15],
-          size: [0.60, 2.20, 2.00],
-          front_face: "+X",
-          color: "#cbd5e1",
-          material_hint: "matowy kaszmir / jasny szary, gładkie fronty"
-        },
-        {
-          id: "biurko_praca",
-          label: "Biurko 140x70",
-          category: "desk",
-          min_corner: [1.40, 0.0, 0.08],
-          size: [1.40, 0.75, 0.70],
+          id: "void_lazienka_klatka",
+          category: "void",
+          min_corner: [0.0, 0.0, 0.0],
+          size: [2.80, 2.65, 2.50],
           front_face: "+Z",
-          color: "#d4a373",
-          material_hint: "blat naturalny dąb, czarne stalowe nogi"
+          material_hint: "wycięcie bryły budynku (łazienka/klatka poza pokojem)"
         },
         {
-          id: "fotel_biurowy",
-          label: "Fotel",
-          category: "chair",
-          min_corner: [1.80, 0.0, 0.85],
-          size: [0.62, 1.05, 0.62],
-          front_face: "-Z",
-          color: "#334155",
-          material_hint: "ergonomiczny fotel z ciemnoszarej siatki"
-        },
-        {
-          id: "sofa_dwuosobowa",
-          label: "Sofa 180x90",
-          category: "sofa",
-          min_corner: [3.25, 0.0, 1.25],
-          size: [0.90, 0.82, 1.80],
+          id: "filar_salon_kuchnia",
+          category: "wall",
+          min_corner: [5.55, 0.0, 0.0],
+          size: [0.18, 2.65, 0.75],
           front_face: "-X",
+          material_hint: "zachowany fragment ściany nośnej między salonem a kuchnią"
+        },
+        {
+          id: "belka_pod_sufitem_kuchnia",
+          category: "lintel",
+          min_corner: [5.55, 2.15, 0.75],
+          size: [0.18, 0.50, 2.65],
+          front_face: "-X",
+          material_hint: "nadproże / podciąg po wyburzeniu ściany kuchennej"
+        },
+        {
+          id: "scianka_korytarz_kuchnia",
+          category: "wall",
+          min_corner: [5.55, 0.0, 3.40],
+          size: [1.85, 2.65, 0.18],
+          front_face: "+Z",
+          material_hint: "ściana zamykająca strefę kuchni od dołu"
+        },
+        {
+          id: "szafa_korytarz",
+          label: "Szafa wnękowa 180x60",
+          category: "wardrobe",
+          min_corner: [0.85, 0.0, 2.52],
+          size: [1.80, 2.35, 0.60],
+          front_face: "+Z",
+          color: "#cbd5e1",
+          material_hint: "zabudowa meblowa w korytarzu, jasny matowy kaszmir"
+        },
+        {
+          id: "zabudowa_kuchenna",
+          label: "Blat kuchenny 260x60",
+          category: "kitchen_cabinet",
+          min_corner: [6.78, 0.0, 0.10],
+          size: [0.60, 0.90, 2.60],
+          front_face: "-X",
+          color: "#94a3b8",
+          material_hint: "dolne szafki kuchenne z blatem dębowym"
+        },
+        {
+          id: "polwysep_kuchnia",
+          label: "Półwysep / Stół 140x75",
+          category: "table",
+          min_corner: [5.25, 0.0, 2.55],
+          size: [1.40, 0.76, 0.75],
+          front_face: "-Z",
+          color: "#d4a373",
+          material_hint: "stół dębowy łączący kuchnię z salonem"
+        },
+        {
+          id: "sofa_narozna",
+          label: "Sofa 220x95",
+          category: "sofa",
+          min_corner: [2.95, 0.0, 1.35],
+          size: [0.95, 0.82, 2.20],
+          front_face: "+X",
           color: "#64748b",
-          material_hint: "tkanina plecionka w kolorze grafitowo-szałwiowym"
+          material_hint: "wygodna sofa w tkaninie o splocie płóciennym, kolor szałwiowo-szary"
+        },
+        {
+          id: "szafka_rtv",
+          label: "Szafka RTV 160x42",
+          category: "cabinet",
+          min_corner: [5.08, 0.0, 1.65],
+          size: [0.42, 0.50, 1.60],
+          front_face: "-X",
+          color: "#b08968",
+          material_hint: "niska szafka RTV z drewna orzechowego"
         },
         {
           id: "dywan_salon",
-          label: "Dywan",
+          label: "Dywan 170x220",
           category: "rug",
-          min_corner: [1.55, 0.0, 1.35],
-          size: [1.50, 0.015, 1.70],
-          front_face: "+Z",
-          color: "#94a3b8",
-          material_hint: "jasny tkany dywan o niskim runie"
-        },
-        {
-          id: "stolik_kawowy",
-          label: "Stolik",
-          category: "table",
-          min_corner: [2.35, 0.015, 1.75],
-          size: [0.55, 0.42, 0.90],
-          front_face: "-X",
-          color: "#b08968",
-          material_hint: "drewno orzechowe, zaokrąglone krawędzie"
+          min_corner: [3.35, 0.0, 1.35],
+          size: [1.70, 0.015, 2.20],
+          front_face: "+X",
+          color: "#475569",
+          material_hint: "tkany dywan w odcieniu ciepłego beżu"
         }
       ]
     };
@@ -383,10 +471,10 @@
     const labelContainer = document.getElementById('label-container');
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0b0f19');
+    scene.background = new THREE.Color('#0f1117');
 
     const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 100);
-    camera.position.set(2.1, 4.5, 5.5);
+    camera.position.set(3.7, 6.5, 7.5);
 
     // preserveDrawingBuffer: true is required so PNG export always captures the current frame cleanly
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -407,7 +495,7 @@
     orbitControls.enableDamping = true;
     orbitControls.dampingFactor = 0.07;
     orbitControls.maxPolarAngle = Math.PI * 0.495;
-    orbitControls.target.set(2.1, 0.8, 1.75);
+    orbitControls.target.set(3.7, 0.8, 2.5);
 
     // Lighting (Soft architectural daylight + fill)
     const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.72);
@@ -417,13 +505,13 @@
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
-    sunLight.position.set(3.5, 6.5, -2.5);
+    sunLight.position.set(5.5, 7.5, -3.0);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 0.5;
-    sunLight.shadow.camera.far = 20;
-    const d = 6;
+    sunLight.shadow.camera.far = 25;
+    const d = 9;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
@@ -434,9 +522,10 @@
     // Scene Groups
     const roomGroup = new THREE.Group();
     const gridGroup = new THREE.Group();
+    const zonesGroup = new THREE.Group();
     const entitiesGroup = new THREE.Group();
     const debugHelpersGroup = new THREE.Group(); // Front-face indicators & door swing arcs
-    scene.add(roomGroup, gridGroup, entitiesGroup, debugHelpersGroup);
+    scene.add(roomGroup, gridGroup, zonesGroup, entitiesGroup, debugHelpersGroup);
 
     // Application State
     let currentSceneData = null;
@@ -447,7 +536,7 @@
 
     // FPP State
     const fppState = {
-      pos: new THREE.Vector3(1.0, 1.60, 2.8),
+      pos: new THREE.Vector3(1.0, 1.60, 3.8),
       yaw: 0,   // radians
       pitch: 0, // radians
       eyeHeight: 1.60,
@@ -460,6 +549,10 @@
     // =========================================================================
     // 3. SPATIAL & COLLISION VALIDATOR
     // =========================================================================
+    function isStructuralEntity(ent) {
+      return ent && STRUCTURAL_CATEGORIES.has((ent.category || '').toLowerCase());
+    }
+
     function validateScene(data) {
       const issues = [];
       const badEntityIds = new Set();
@@ -471,7 +564,7 @@
       const { width: W, depth: D, height: H } = data.shell;
       const entities = Array.isArray(data.entities) ? data.entities : [];
       const openings = Array.isArray(data.shell.openings) ? data.shell.openings : [];
-      const EPS = 0.005; // 5mm tolerance
+      const EPS = 0.005; // 5mm tolerance so furniture flush with walls/floor/rugs doesn't collide
 
       // 1. Out of bounds check
       entities.forEach((ent) => {
@@ -485,16 +578,19 @@
 
         if (x < -EPS || y < -EPS || z < -EPS || x + dx > W + EPS || y + dy > H + EPS || z + dz > D + EPS) {
           issues.push(`Poza obrysem pokoju: "${ent.id}" (zakres X:[${x.toFixed(2)}..${(x+dx).toFixed(2)}], Z:[${z.toFixed(2)}..${(z+dz).toFixed(2)}]).`);
-          badEntityIds.add(ent.id);
+          if (!isStructuralEntity(ent)) badEntityIds.add(ent.id);
         }
       });
 
-      // 2. AABB Furniture-to-Furniture Overlap Check
+      // 2. 3D AABB Overlap Check (Furniture <-> Furniture and Furniture <-> Structural wall/lintel/void)
       for (let i = 0; i < entities.length; i++) {
         for (let j = i + 1; j < entities.length; j++) {
           const a = entities[i];
           const b = entities[j];
           if (!a.min_corner || !a.size || !b.min_corner || !b.size) continue;
+
+          // Allow adjacent structural segments (e.g., wall meeting lintel or void) without flagging errors
+          if (isStructuralEntity(a) && isStructuralEntity(b)) continue;
 
           const [ax, ay, az] = a.min_corner;
           const [adx, ady, adz] = a.size;
@@ -507,8 +603,9 @@
 
           if (overlapX && overlapY && overlapZ) {
             issues.push(`Kolizja brył: "${a.id}" nachodzi na "${b.id}".`);
-            badEntityIds.add(a.id);
-            badEntityIds.add(b.id);
+            // Highlight non-structural furniture in red, keeping structural wall/lintel/void intact
+            if (!isStructuralEntity(a)) badEntityIds.add(a.id);
+            if (!isStructuralEntity(b)) badEntityIds.add(b.id);
           }
         }
       }
@@ -519,7 +616,6 @@
         const swing = op.swing || 'inward_left';
         if (!swing.startsWith('inward')) return;
 
-        // Compute door swing bounding box on XZ plane
         const r = op.width || 0.9;
         const s = op.start || 0;
         let zone = null; // { minX, maxX, minZ, maxZ }
@@ -539,16 +635,16 @@
             if (!ent.min_corner || !ent.size) return;
             const [ex, ey, ez] = ent.min_corner;
             const [edx, edy, edz] = ent.size;
-            // Ignore flat floor rugs (< 3cm height)
-            if (ey + edy <= 0.03) return;
-            // Ignore objects mounted higher than door height
+            // Ignore flat floor rugs (<= 3cm height)
+            if ((ent.category || '').toLowerCase() === 'rug' || ey + edy <= 0.03) return;
+            // Ignore objects mounted higher than door height (like lintels)
             if (ey >= (op.height || 2.05)) return;
 
             const hitX = (ex < zone.maxX - EPS) && (ex + edx > zone.minX + EPS);
             const hitZ = (ez < zone.maxZ - EPS) && (ez + edz > zone.minZ + EPS);
             if (hitX && hitZ) {
               issues.push(`Kolizja ze skrzydłem drzwi (${op.id}): "${ent.id}" blokuje otwieranie.`);
-              badEntityIds.add(ent.id);
+              if (!isStructuralEntity(ent)) badEntityIds.add(ent.id);
             }
           });
         }
@@ -813,6 +909,7 @@
       // Clear existing objects and CSS2D labels
       clearGroup(roomGroup);
       clearGroup(gridGroup);
+      clearGroup(zonesGroup);
       clearGroup(entitiesGroup);
       clearGroup(debugHelpersGroup);
       labelContainer.innerHTML = '';
@@ -823,6 +920,7 @@
       if (!data || !data.shell) return;
       const { width: W, depth: D, height: H } = data.shell;
       const openings = Array.isArray(data.shell.openings) ? data.shell.openings : [];
+      const zones = Array.isArray(data.zones) ? data.zones : [];
       const entities = Array.isArray(data.entities) ? data.entities : [];
 
       // Update Sun target to room center
@@ -854,8 +952,54 @@
       axesHelper.position.set(0, 0.005, 0);
       gridGroup.add(axesHelper);
 
+      // 2b. Functional Floor Zones (zonesGroup - automatically hidden in AI Export Mode)
+      zones.forEach((zone) => {
+        if (!Array.isArray(zone.min_xz) || !Array.isArray(zone.size_xz)) return;
+        const [zx, zz] = zone.min_xz;
+        const [zdx, zdz] = zone.size_xz;
+        const zoneColor = new THREE.Color(zone.color || '#38bdf8');
+
+        // Subtle translucent floor tint
+        const fillGeo = new THREE.PlaneGeometry(zdx, zdz);
+        fillGeo.rotateX(-Math.PI / 2);
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: zoneColor,
+          transparent: true,
+          opacity: 0.07,
+          depthWrite: false
+        });
+        const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+        fillMesh.position.set(zx + zdx / 2, 0.003, zz + zdz / 2);
+        zonesGroup.add(fillMesh);
+
+        // Crisp zone outline border on floor
+        const pts = [
+          new THREE.Vector3(zx, 0.005, zz),
+          new THREE.Vector3(zx + zdx, 0.005, zz),
+          new THREE.Vector3(zx + zdx, 0.005, zz + zdz),
+          new THREE.Vector3(zx, 0.005, zz + zdz),
+          new THREE.Vector3(zx, 0.005, zz)
+        ];
+        const borderGeo = new THREE.BufferGeometry().setFromPoints(pts);
+        const borderMat = new THREE.LineBasicMaterial({
+          color: zoneColor,
+          transparent: true,
+          opacity: 0.55
+        });
+        zonesGroup.add(new THREE.Line(borderGeo, borderMat));
+
+        // Zone floor label
+        const zDiv = document.createElement('div');
+        zDiv.className = 'zone-label';
+        zDiv.style.borderColor = zone.color || 'rgba(148, 163, 184, 0.45)';
+        zDiv.textContent = zone.label || zone.id;
+        const zLabelObj = new CSS2DObject(zDiv);
+        zLabelObj.position.set(zx + zdx / 2, 0.02, zz + zdz / 2);
+        zLabelObj.visible = showLabels && !isCleanView;
+        zonesGroup.add(zLabelObj);
+      });
+
       // 3. Semi-transparent Walls with Architectural Cutouts
-      // Using thin wall slabs with opacity so outside Orbit view sees through, while inside FPP feels enclosed
       const wallThickness = 0.10;
       const wallMat = new THREE.MeshStandardMaterial({
         color: 0x94a3b8,
@@ -888,7 +1032,7 @@
       southWall.position.set(0, 0, D + wallThickness / 2);
       roomGroup.add(southWall);
 
-      // West Wall (X = 0, Z: 0 -> D) -> rotateY(-PI/2) maps local +X to world +Z
+      // West Wall (X = 0, Z: 0 -> D)
       const westOpenings = openings.filter(o => o.wall === 'west_x0');
       const westWall = buildWallWithOpenings(D, H, wallThickness, westOpenings, wallMat, frameMat, glassMat);
       westWall.rotation.y = -Math.PI / 2;
@@ -920,14 +1064,56 @@
         }
       });
 
-      // 4. Furniture / Entities
+      // 4. Architectural Structural Massing & Furniture Entities
+      const voidMat = new THREE.MeshStandardMaterial({
+        color: 0x1a1d24,
+        roughness: 0.95,
+        metalness: 0.02
+      });
+
       entities.forEach((ent) => {
         if (!Array.isArray(ent.min_corner) || !Array.isArray(ent.size)) return;
         const [x, y, z] = ent.min_corner;
         const [dx, dy, dz] = ent.size;
-        const isError = validation.badEntityIds.has(ent.id);
-
+        const cat = (ent.category || '').toLowerCase();
         const geo = new THREE.BoxGeometry(dx, dy, dz);
+
+        // A) Structural: "wall" and "lintel" (rendered with exact same material as outer shell walls, no labels/arrows)
+        if (cat === 'wall' || cat === 'lintel') {
+          const mesh = new THREE.Mesh(geo, wallMat);
+          mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          entitiesGroup.add(mesh);
+
+          const edges = new THREE.EdgesGeometry(geo);
+          const edgeLines = new THREE.LineSegments(
+            edges,
+            new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.5 })
+          );
+          mesh.add(edgeLines);
+          return;
+        }
+
+        // B) Structural: "void" (dark matte solid architectural cutout outside apartment envelope, no labels/arrows)
+        if (cat === 'void') {
+          const mesh = new THREE.Mesh(geo, voidMat);
+          mesh.position.set(x + dx / 2, y + dy / 2, z + dz / 2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          entitiesGroup.add(mesh);
+
+          const edges = new THREE.EdgesGeometry(geo);
+          const edgeLines = new THREE.LineSegments(
+            edges,
+            new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.65 })
+          );
+          mesh.add(edgeLines);
+          return;
+        }
+
+        // C) Regular Furniture Entities
+        const isError = validation.badEntityIds.has(ent.id);
         const baseColor = new THREE.Color(ent.color || '#94a3b8');
 
         const mat = new THREE.MeshStandardMaterial({
@@ -985,13 +1171,13 @@
       bar.innerHTML = '<span class="text-[11px] font-medium text-slate-400 px-2">Kamery:</span>';
 
       const presets = cameras.length > 0 ? cameras : [
-        { id: 'default_iso', label: 'Widok Izometryczny', pos: [W * 1.25, H * 1.45, D * 1.35], look_at: [W / 2, 0.7, D / 2], fov: 60 }
+        { id: 'default_iso', name: 'Widok Izometryczny', pos: [W * 1.25, H * 1.45, D * 1.35], look_at: [W / 2, 0.7, D / 2], fov: 60 }
       ];
 
       presets.forEach((camCfg) => {
         const btn = document.createElement('button');
         btn.className = "px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white text-xs font-medium transition cursor-pointer";
-        btn.textContent = camCfg.label || camCfg.id;
+        btn.textContent = camCfg.name || camCfg.label || camCfg.id;
         btn.addEventListener('click', () => applyCameraPreset(camCfg));
         bar.appendChild(btn);
       });
@@ -1007,11 +1193,10 @@
       document.getElementById('slider-fov').value = fov;
       document.getElementById('val-fov').textContent = `${fov}°`;
 
-      // If preset is inside room at human height, switch smoothly or position camera accurately
       if (viewMode === 'fpp') {
         fppState.pos.set(px, py, pz);
         fppState.eyeHeight = py;
-        document.getElementById('slider-eye').value = Math.min(2.1, Math.max(0.8, py)).toFixed(2);
+        document.getElementById('slider-eye').value = Math.min(2.0, Math.max(1.1, py)).toFixed(2);
         document.getElementById('val-eye').textContent = `${py.toFixed(2)}m`;
 
         const dir = new THREE.Vector3(lx - px, ly - py, lz - pz).normalize();
@@ -1023,7 +1208,7 @@
         orbitControls.target.set(lx, ly, lz);
         orbitControls.update();
       }
-      showToast(`Ustawiono kamerę: ${camCfg.label || camCfg.id}`);
+      showToast(`Ustawiono kamerę: ${camCfg.name || camCfg.label || camCfg.id}`);
     }
 
     function setViewMode(mode) {
@@ -1074,18 +1259,23 @@
       camera.position.copy(fppState.pos);
       const euler = new THREE.Euler(fppState.pitch, fppState.yaw, 0, 'YXZ');
       camera.quaternion.setFromEuler(euler);
+      const readout = document.getElementById('fpp-coords-readout');
+      if (readout) {
+        readout.textContent = `[${fppState.pos.x.toFixed(2)}, ${fppState.pos.y.toFixed(2)}, ${fppState.pos.z.toFixed(2)}]`;
+      }
     }
 
-    // FPP Mouse Look & Click-to-Teleport on Floor
+    // FPP Mouse Look, Click-to-Move on Floor & WASD Movement
     const raycaster = new THREE.Raycaster();
-    const pointerDownPos = new THREE.Vector2();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
 
     renderer.domElement.addEventListener('pointerdown', (e) => {
       if (viewMode !== 'fpp') return;
       fppState.isDragging = true;
       fppState.lastMouseX = e.clientX;
       fppState.lastMouseY = e.clientY;
-      pointerDownPos.set(e.clientX, e.clientY);
+      pointerDownPos = { x: e.clientX, y: e.clientY };
     });
 
     window.addEventListener('pointermove', (e) => {
@@ -1097,41 +1287,38 @@
 
       const sensitivity = 0.0032;
       fppState.yaw -= dx * sensitivity;
-      fppState.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, fppState.pitch - dy * sensitivity));
+      fppState.pitch = Math.max(-Math.PI * 0.45, Math.min(Math.PI * 0.45, fppState.pitch - dy * sensitivity));
       updateFPPCamera();
     });
 
     window.addEventListener('pointerup', (e) => {
       if (viewMode !== 'fpp') return;
-      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      const wasDragging = fppState.isDragging;
       fppState.isDragging = false;
 
-      // If user clicked without dragging -> teleport observer to clicked floor point
-      if (dist < 5 && floorMeshForRaycast && currentSceneData?.shell) {
+      // If it was a short click (not a camera drag), teleport observer to clicked floor point
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (wasDragging && dist < 5 && floorMeshForRaycast && e.target === renderer.domElement) {
         const rect = renderer.domElement.getBoundingClientRect();
-        const ndc = new THREE.Vector2(
-          ((e.clientX - rect.left) / rect.width) * 2 - 1,
-          -((e.clientY - rect.top) / rect.height) * 2 + 1
-        );
-        raycaster.setFromCamera(ndc, camera);
+        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
         const hits = raycaster.intersectObject(floorMeshForRaycast);
         if (hits.length > 0) {
           const pt = hits[0].point;
-          const W = currentSceneData.shell.width;
-          const D = currentSceneData.shell.depth;
-          const margin = 0.25;
-          fppState.pos.x = Math.max(margin, Math.min(W - margin, pt.x));
-          fppState.pos.z = Math.max(margin, Math.min(D - margin, pt.z));
+          const W = currentSceneData?.shell?.width || 7.4;
+          const D = currentSceneData?.shell?.depth || 5.0;
+          fppState.pos.x = Math.max(0.15, Math.min(W - 0.15, pt.x));
+          fppState.pos.z = Math.max(0.15, Math.min(D - 0.15, pt.z));
           fppState.pos.y = fppState.eyeHeight;
           updateFPPCamera();
-          showToast(`Przeniesiono obserwatora: [${fppState.pos.x.toFixed(2)}m, ${fppState.pos.z.toFixed(2)}m]`);
+          showToast(`Przeniesiono obserwatora: [${fppState.pos.x.toFixed(2)}, ${fppState.pos.y.toFixed(2)}, ${fppState.pos.z.toFixed(2)}]`);
         }
       }
     });
 
-    // Keyboard WASD / Arrows for FPP movement
     window.addEventListener('keydown', (e) => {
-      if (document.activeElement === document.getElementById('json-input')) return;
+      if (document.activeElement && document.activeElement.tagName === 'TEXTAREA') return;
       if (e.key === 'Escape' && isCleanView) {
         toggleCleanView(false);
         return;
@@ -1145,34 +1332,33 @@
 
     function processFPPKeyboard(delta) {
       if (viewMode !== 'fpp') return;
-      const speed = 2.4 * delta;
+      const speed = (fppState.keys['ShiftLeft'] || fppState.keys['ShiftRight']) ? 3.8 : 2.0;
       const forward = new THREE.Vector3(-Math.sin(fppState.yaw), 0, -Math.cos(fppState.yaw));
       const right = new THREE.Vector3(Math.cos(fppState.yaw), 0, -Math.sin(fppState.yaw));
       let moved = false;
 
       if (fppState.keys['KeyW'] || fppState.keys['ArrowUp']) {
-        fppState.pos.addScaledVector(forward, speed);
+        fppState.pos.addScaledVector(forward, speed * delta);
         moved = true;
       }
       if (fppState.keys['KeyS'] || fppState.keys['ArrowDown']) {
-        fppState.pos.addScaledVector(forward, -speed);
+        fppState.pos.addScaledVector(forward, -speed * delta);
         moved = true;
       }
       if (fppState.keys['KeyA'] || fppState.keys['ArrowLeft']) {
-        fppState.pos.addScaledVector(right, -speed);
+        fppState.pos.addScaledVector(right, -speed * delta);
         moved = true;
       }
       if (fppState.keys['KeyD'] || fppState.keys['ArrowRight']) {
-        fppState.pos.addScaledVector(right, speed);
+        fppState.pos.addScaledVector(right, speed * delta);
         moved = true;
       }
 
-      if (moved && currentSceneData?.shell) {
-        const W = currentSceneData.shell.width;
-        const D = currentSceneData.shell.depth;
-        fppState.pos.x = Math.max(0.2, Math.min(W - 0.2, fppState.pos.x));
-        fppState.pos.z = Math.max(0.2, Math.min(D - 0.2, fppState.pos.z));
-        fppState.pos.y = fppState.eyeHeight;
+      if (moved) {
+        const W = currentSceneData?.shell?.width || 7.4;
+        const D = currentSceneData?.shell?.depth || 5.0;
+        fppState.pos.x = Math.max(0.15, Math.min(W - 0.15, fppState.pos.x));
+        fppState.pos.z = Math.max(0.15, Math.min(D - 0.15, fppState.pos.z));
         updateFPPCamera();
       }
     }
@@ -1189,18 +1375,26 @@
         uiLayer.classList.add('hidden');
         cleanExitBar.classList.remove('hidden');
         gridGroup.visible = false;
+        zonesGroup.visible = false;
         debugHelpersGroup.visible = false;
         scene.background = new THREE.Color('#131926');
         entitiesGroup.traverse((obj) => {
+          if (obj.isCSS2DObject) obj.visible = false;
+        });
+        zonesGroup.traverse((obj) => {
           if (obj.isCSS2DObject) obj.visible = false;
         });
       } else {
         uiLayer.classList.remove('hidden');
         cleanExitBar.classList.add('hidden');
         gridGroup.visible = true;
+        zonesGroup.visible = true;
         debugHelpersGroup.visible = true;
-        scene.background = new THREE.Color('#0b0f19');
+        scene.background = new THREE.Color('#0f1117');
         entitiesGroup.traverse((obj) => {
+          if (obj.isCSS2DObject) obj.visible = showLabels;
+        });
+        zonesGroup.traverse((obj) => {
           if (obj.isCSS2DObject) obj.visible = showLabels;
         });
       }
@@ -1209,14 +1403,17 @@
     function downloadCanvasPNG() {
       // Temporarily render pure clean scene for snapshot even if not in Clean View
       const prevGridVis = gridGroup.visible;
+      const prevZonesVis = zonesGroup.visible;
       const prevDebugVis = debugHelpersGroup.visible;
       gridGroup.visible = false;
+      zonesGroup.visible = false;
       debugHelpersGroup.visible = false;
 
       renderer.render(scene, camera);
       const dataURL = renderer.domElement.toDataURL('image/png');
 
       gridGroup.visible = prevGridVis;
+      zonesGroup.visible = prevZonesVis;
       debugHelpersGroup.visible = prevDebugVis;
 
       const link = document.createElement('a');
@@ -1282,17 +1479,22 @@
     });
 
     document.getElementById('btn-copy-prompt').addEventListener('click', () => {
-      const promptTemplate = `Jesteś architektem wnętrz i inżynierem przestrzennym. Twoim zadaniem jest wygenerowanie wariantu aranżacji pokoju w formacie JSON zgodnym ze schematem poniżej.
+      const promptTemplate = `Jesteś architektem wnętrz i inżynierem przestrzennym. Twoim zadaniem jest wygenerowanie nowego wariantu aranżacji połączonej przestrzeni w formacie JSON zgodnym ze schematem poniżej.
 
-ZASADY GEOMETRYCZNE (KRYTYCZNE):
+ZASADY GEOMETRYCZNE I KONSTRUKCYJNE (KRYTYCZNE - NIE ŁAMAĆ):
 1. Układ współrzędnych (metry): X = [0 .. shell.width] (lewo->prawo), Y = [0 .. shell.height] (podłoga->sufit), Z = [0 .. shell.depth] (tył->przód).
-2. Nie zmieniaj sekcji "shell" (wymiarów ścian, okien i drzwi) ani "cameras".
-3. Każda encja w "entities" to prostopadłościan definiowany przez "min_corner": [x, y, z] (lewy-tylny-dolny narożnik) oraz "size": [dx, dy, dz].
+2. ELEMENTY NIENARUSZALNE (IMMUTABLE):
+   - Sekcja "shell" (wymiary bryły, okna, drzwi),
+   - Sekcja "zones" (strefy funkcjonalne na podłodze),
+   - Sekcja "cameras",
+   - Wszystkie encje w "entities", których pole "category" to "wall", "lintel" lub "void" (ściany działowe, filary, nadproża, wycięcia poza obrysem mieszkania).
+   Nie wolno ich usuwać, przesuwać ani zmieniać ich wymiarów!
+3. RUCHOME MEBLE: Każda encja meblowa to prostopadłościan definiowany przez "min_corner": [x, y, z] (lewy-tylny-dolny narożnik) oraz "size": [dx, dy, dz].
 4. Używaj wyłącznie ortogonalnych orientacji mebli (0, 90, 180, 270 stopni) – przy obrocie o 90/270 stopni zamień miejscami wartości dx i dz w "size" oraz zaktualizuj "front_face" ("+Z", "-Z", "+X", "-X").
 5. Sprawdź matematycznie przed odpowiedzią:
    - min_corner + size <= wymiary shell (nic nie wystaje poza ściany),
-   - brak nachodzenia na siebie mebli (kolizji AABB),
-   - zachowane min. 70 cm wolnego przejścia oraz całkowicie pusta strefa otwierania drzwi (promień = szerokość drzwi).
+   - brak nachodzenia na siebie mebli oraz brak kolizji mebli ze ścianami ("wall"), belkami ("lintel") i wycięciami ("void"),
+   - zachowane min. 70 cm wolnego ciągu komunikacyjnego (szczególnie w strefie korytarza), swobodny dostęp do strony "front_face" szaf/szafek oraz całkowicie pusta strefa otwierania drzwi (promień = szerokość drzwi).
 6. Zwróć WYŁĄCZNIE czysty blok JSON gotowy do wklejenia do wizualizera 3D.
 
 AKTUALNY STAN POMIESZCZENIA (BAZA):
@@ -1301,7 +1503,7 @@ ${document.getElementById('json-input').value}
 \`\`\`
 
 MOJE WYMAGANIA DO NOWEJ ARANŻACJI:
-[Tutaj wpisz, co chcesz zmienić, np. "Zaproponuj 1 wariant z większym biurkiem 160x75 pod oknem i przesuniętą szafą na prawą ścianę"]`;
+[Tutaj wpisz, co chcesz zmienić, np. "Zaproponuj wariant w strefie salonu z większym narożnikiem i przesuniętym stołem, zachowując pełną przejezdność w strefie korytarza"]`;
 
       const tempInput = document.createElement('textarea');
       tempInput.value = promptTemplate;
@@ -1309,7 +1511,7 @@ MOJE WYMAGANIA DO NOWEJ ARANŻACJI:
       tempInput.select();
       document.execCommand('copy');
       document.body.removeChild(tempInput);
-      showToast('Skopiowano szablon promptu + JSON do schowka!');
+      showToast('Skopiowano szablon promptu + JSON (z ochroną ścian/stref)!');
     });
 
     // Sidebar Collapse / Expand
@@ -1353,6 +1555,9 @@ MOJE WYMAGANIA DO NOWEJ ARANŻACJI:
     document.getElementById('toggle-labels').addEventListener('change', (e) => {
       showLabels = e.target.checked;
       entitiesGroup.traverse((obj) => {
+        if (obj.isCSS2DObject) obj.visible = showLabels && !isCleanView;
+      });
+      zonesGroup.traverse((obj) => {
         if (obj.isCSS2DObject) obj.visible = showLabels && !isCleanView;
       });
     });
