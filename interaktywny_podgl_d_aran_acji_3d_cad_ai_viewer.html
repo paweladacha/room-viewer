@@ -778,6 +778,9 @@
     function clearGroup(group) {
       while (group.children.length > 0) {
         const obj = group.children[0];
+        if (obj.isCSS2DObject && obj.element && obj.element.parentNode) {
+          obj.element.parentNode.removeChild(obj.element);
+        }
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {
           if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
@@ -997,13 +1000,12 @@
     }
 
     function rebuildScene(data) {
-      // Clear existing objects and CSS2D labels
+      // Clear existing objects and their attached CSS2D DOM elements safely
       clearGroup(roomGroup);
       clearGroup(gridGroup);
       clearGroup(zonesGroup);
       clearGroup(entitiesGroup);
       clearGroup(debugHelpersGroup);
-      labelContainer.innerHTML = '';
 
       const validation = validateScene(data);
       updateValidationUI(validation);
@@ -1666,11 +1668,13 @@ MOJE WYMAGANIA DO NOWEJ ARANŻACJI:
 
     document.getElementById('toggle-labels').addEventListener('change', (e) => {
       showLabels = e.target.checked;
+      const shouldShow = showLabels && !isCleanView;
+      labelContainer.style.display = shouldShow ? 'block' : 'none';
       entitiesGroup.traverse((obj) => {
-        if (obj.isCSS2DObject) obj.visible = showLabels && !isCleanView;
+        if (obj.isCSS2DObject) obj.visible = shouldShow;
       });
       zonesGroup.traverse((obj) => {
-        if (obj.isCSS2DObject) obj.visible = showLabels && !isCleanView;
+        if (obj.isCSS2DObject) obj.visible = shouldShow;
       });
     });
 
@@ -1703,15 +1707,12 @@ MOJE WYMAGANIA DO NOWEJ ARANŻACJI:
       }
     }
 
-    window.onload = () => {
-      const textarea = document.getElementById('json-input');
-      textarea.value = JSON.stringify(DEFAULT_SCENE_DATA, null, 2);
-      currentSceneData = DEFAULT_SCENE_DATA;
-      rebuildScene(DEFAULT_SCENE_DATA);
-      applyCameraPreset(DEFAULT_SCENE_DATA.cameras[0]);
-      setViewMode('orbit');
+    // Boot application with default merged-space scene
+    window.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('json-input').value = JSON.stringify(DEFAULT_SCENE_DATA, null, 2);
+      parseAndLoadJSON();
       animate();
-    };
+    });
   </script>
 </body>
 </html>
