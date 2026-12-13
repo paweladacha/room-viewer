@@ -405,6 +405,7 @@
           id: "szafa_korytarz",
           label: "Szafa wnękowa 180x60",
           category: "wardrobe",
+          locked: true,
           min_corner: [0.85, 0.0, 2.52],
           size: [1.80, 2.35, 0.60],
           front_face: "+Z",
@@ -415,6 +416,7 @@
           id: "zabudowa_kuchenna",
           label: "Blat kuchenny 260x60",
           category: "kitchen_cabinet",
+          locked: true,
           min_corner: [6.78, 0.0, 0.10],
           size: [0.60, 0.90, 2.60],
           front_face: "-X",
@@ -1263,7 +1265,8 @@
         // Single Floating CSS2D Label centered above the whole composite entity
         const labelDiv = document.createElement('div');
         labelDiv.className = `entity-label ${isError ? 'error-label' : ''}`;
-        const titleText = ent.label || ent.id;
+        const lockIcon = ent.locked ? '🔒 ' : '';
+        const titleText = `${lockIcon}${ent.label || ent.id}`;
         const partsTag = boxes.length > 1 ? ` • ${boxes.length} cz.` : '';
         labelDiv.innerHTML = `<div class="font-semibold">${titleText}</div><div class="text-[10px] opacity-80">${totalDx.toFixed(2)}×${totalDz.toFixed(2)}m (h:${totalDy.toFixed(2)}m)${partsTag}</div>`;
 
@@ -1601,7 +1604,9 @@ ZASADY GEOMETRYCZNE I KONSTRUKCYJNE (KRYTYCZNE - NIE ŁAMAĆ):
    - Sekcja "shell" (wymiary bryły, okna, drzwi),
    - Sekcja "zones" (strefy funkcjonalne na podłodze),
    - Sekcja "cameras",
-3. RUCHOME MEBLE: Każda encja meblowa to:
+   - Wszystkie encje o kategorii "wall", "lintel" oraz "void" (konstrukcja budynku),
+   - Wszystkie encje z flagą "locked": true (zabudowa stała, np. szafy wnękowe, zabudowa kuchenna/AGD) — nie wolno ich usuwać, przesuwać, obracać ani zmieniać ich wymiarów.
+3. RUCHOME MEBLE (wszystkie encje bez "locked": true): Każda encja meblowa to:
    - prosty prostopadłościan definiowany przez "min_corner": [x, y, z] (lewy-tylny-dolny narożnik) oraz "size": [dx, dy, dz], LUB
    - mebel złożony / narożny (np. sofa w kształcie litery L, kuchnia w L, biurko narożne) zdefiniowany jako JEDNO "entity" zawierające tablicę "parts": [ { "name": "...", "min_corner": [x, y, z], "size": [dx, dy, dz] }, ... ] w globalnych współrzędnych pokoju (np. osobno siedzisko 42cm, szezlong 42cm i oparcie 82cm).
 4. Używaj wyłącznie ortogonalnych orientacji mebli (0, 90, 180, 270 stopni) – przy obrocie o 90/270 stopni zamień miejscami wartości dx i dz w "size" (oraz dla każdego elementu w "parts") i zaktualizuj "front_face" ("+Z", "-Z", "+X", "-X").
